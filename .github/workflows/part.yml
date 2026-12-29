@@ -49,6 +49,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          # An unsigned build leaves leven-keyring empty, installing it would cut off updates
+          rm -f packages/leven-keyring_*.deb
           [ ! -d packages ] || gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber packages/*.deb
   flatpak:
     if: inputs.flatpak
