@@ -42,7 +42,7 @@ jobs:
         if: hashFiles('debian/control') != ''
         run: |
           runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 DEB_BUILD_OPTIONS=noautodbgsym dpkg-buildpackage -b -us -uc
-          mkdir packages && mv ../*.deb packages/
+          mkdir release-debs && mv ../*.deb release-debs/
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -52,8 +52,8 @@ jobs:
           latest=; [ "$GITHUB_REPOSITORY" != Leven-OS/os ] || latest=--latest=false
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $latest
           # An unsigned build leaves leven-keyring empty, installing it would cut off updates
-          rm -f packages/leven-keyring_*.deb
-          [ ! -d packages ] || gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber packages/*.deb
+          rm -f release-debs/leven-keyring_*.deb
+          [ ! -d release-debs ] || gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber release-debs/*.deb
   flatpak:
     if: inputs.flatpak
     needs: build
