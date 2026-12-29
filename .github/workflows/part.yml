@@ -48,7 +48,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          # The installers read the image from the latest release of os, a package release must not take that place
+          latest=; [ "$GITHUB_REPOSITORY" != Leven-OS/os ] || latest=--latest=false
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes $latest
           # An unsigned build leaves leven-keyring empty, installing it would cut off updates
           rm -f packages/leven-keyring_*.deb
           [ ! -d packages ] || gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber packages/*.deb
