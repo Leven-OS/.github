@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 Leven OS contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds and tests one repository; a version tag also releases its packages
+name: part
+on:
+  workflow_call:
+    inputs:
+      flatpak:
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Tools
+        run: apt-get update -qq && apt-get install -y -qq git ca-certificates curl xz-utils build-essential devscripts dpkg-dev gh fonts-noto-core >/dev/null
+      - uses: actions/checkout@v4
+      - name: Build dependencies
+        run: |
+          if [ -f debian/control ]; then apt-get build-dep -y -qq ./ >/dev/null
+          else apt-get install -y -qq cmake ninja-build extra-cmake-modules cargo rustc clang pkgconf libicu-dev qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-tools-dev qt6-l10n-tools qt6-svg-dev libkf6windowsystem-dev libkf6service-dev libkf6kio-dev libkf6config-dev libkf6i18n-dev libkf6coreaddons-dev libkf6globalaccel-dev libkf6guiaddons-dev libkf6jobwidgets-dev libkf6holidays-dev libkf6calendarcore-dev liblayershellqtinterface-dev plasma-wayland-protocols libwayland-dev libflatpak-dev libpolkit-qt6-1-dev >/dev/null; fi
+      # Some tests take access away from files, which means nothing to root
+      - name: Plain user
+        run: |
+          useradd -m builder
+          chown -R builder . && chown builder ..
+      - name: Icon sets
+        if: github.event.repository.name == 'design'
+        run: runuser -u builder -- env HOME=/home/builder bash tools/icons/sets.sh
+      - name: Build and test
+        run: |
+          runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen bash -ec '
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            ninja -C build
+            ctest --test-dir build --output-on-failure'
+      - name: Packages
+        if: hashFiles('debian/control') != ''
+        run: |
+          runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 DEB_BUILD_OPTIONS=noautodbgsym dpkg-buildpackage -b -us -uc
+          mkdir packages && mv ../*.deb packages/
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          [ ! -d packages ] || gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber packages/*.deb
+  flatpak:
+    if: inputs.flatpak
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - name: Shared parts at their pinned versions
+        run: |
+          for c in platform design; do
+            git clone -q --depth 1 --branch "$(sed -n "s/^set(VERSION_$c \(.*\))/\1/p" app/cmake/parts.cmake)" "https://github.com/Leven-OS/$c.git" "parts/$c"
+          done
+      - name: Flatpak
+        run: |
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq flatpak flatpak-builder >/dev/null
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.kde.Platform//6.11 org.kde.Sdk//6.11 org.freedesktop.Sdk.Extension.rust-stable//25.08
+          bash parts/design/tools/flatpak.sh app parts out
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --clobber out/*.flatpak
