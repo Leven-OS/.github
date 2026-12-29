@@ -24,18 +24,24 @@ jobs:
         run: |
           if [ -f debian/control ]; then apt-get build-dep -y -qq ./ >/dev/null
           else apt-get install -y -qq cmake ninja-build extra-cmake-modules cargo rustc clang pkgconf libicu-dev qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-tools-dev qt6-l10n-tools qt6-svg-dev libkf6windowsystem-dev libkf6service-dev libkf6kio-dev libkf6config-dev libkf6i18n-dev libkf6coreaddons-dev libkf6globalaccel-dev libkf6guiaddons-dev libkf6jobwidgets-dev libkf6holidays-dev libkf6calendarcore-dev liblayershellqtinterface-dev plasma-wayland-protocols libwayland-dev libflatpak-dev libpolkit-qt6-1-dev >/dev/null; fi
+      # Some tests take access away from files, which means nothing to root
+      - name: Plain user
+        run: |
+          useradd -m builder
+          chown -R builder . && chown builder ..
       - name: Icon sets
         if: github.event.repository.name == 'design'
-        run: bash tools/icons/sets.sh
+        run: runuser -u builder -- env HOME=/home/builder bash tools/icons/sets.sh
       - name: Build and test
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          ninja -C build
-          QT_QPA_PLATFORM=offscreen LANG=C.UTF-8 ctest --test-dir build --output-on-failure
+          runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen bash -ec '
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+            ninja -C build
+            ctest --test-dir build --output-on-failure'
       - name: Packages
         if: hashFiles('debian/control') != ''
         run: |
-          DEB_BUILD_OPTIONS=noautodbgsym dpkg-buildpackage -b -us -uc
+          runuser -u builder -- env HOME=/home/builder LANG=C.UTF-8 DEB_BUILD_OPTIONS=noautodbgsym dpkg-buildpackage -b -us -uc
           mkdir packages && mv ../*.deb packages/
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
